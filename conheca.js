@@ -38,28 +38,53 @@ if (photoDialog && typeof photoDialog.showModal === 'function') {
   photoDialog.addEventListener('click', (event) => { if (event.target === photoDialog) photoDialog.close(); });
   photoDialog.addEventListener('close', () => { if (opener) opener.focus({preventScroll:true}); });
 }
-// Animate visible content once; content remains accessible without JavaScript.
+// Paused animations follow scroll position in both directions, never a timer.
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
-if ('IntersectionObserver' in window && typeof Element.prototype.animate === 'function') {
-  const activeAnimations = new Set();
-  const entranceObserver = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (!entry.isIntersecting) return;
-      entranceObserver.unobserve(entry.target);
-      if (motionPreference.matches) return;
-      const divider = entry.target.classList.contains('journey-divider');
-      const animation = entry.target.animate(
-        divider
-          ? [{ opacity: 0.3, transform: 'scaleX(.8)' }, { opacity: 1, transform: 'scaleX(1)' }]
-          : [{ opacity: 0.65, transform: 'translateY(16px)' }, { opacity: 1, transform: 'translateY(0)' }],
-        { duration: divider ? 900 : 650, easing: 'cubic-bezier(.22,1,.36,1)' }
-      );
-      activeAnimations.add(animation);
-      animation.finished.then(() => activeAnimations.delete(animation)).catch(() => activeAnimations.delete(animation));
+if (typeof Element.prototype.animate === 'function') {
+  const clampProgress = (value) => Math.max(0, Math.min(1, value));
+  let movements = [];
+  let readingAnimation;
+  let queuedFrame = 0;
+  function pausedAnimation(element, frames) {
+    const animation = element.animate(frames, {duration:1000, fill:'both', easing:'linear'});
+    animation.pause();
+    animation.currentTime = 0;
+    return animation;
+  }
+  function updateScrollMotion() {
+    queuedFrame = 0;
+    if (motionPreference.matches) return;
+    const viewport = window.innerHeight;
+    const scrollRange = document.documentElement.scrollHeight - viewport;
+    if (readingAnimation) readingAnimation.currentTime = clampProgress(scrollRange > 0 ? window.scrollY / scrollRange : 0) * 1000;
+    movements.forEach(({anchor, animation}) => {
+      const rect = anchor.getBoundingClientRect();
+      animation.currentTime = clampProgress((viewport - rect.top) / (viewport + rect.height)) * 1000;
     });
-  }, { threshold: 0.12 });
-  document.querySelectorAll('.journey-divider, .intro h2, .story-copy, .photo-wrap, .film-copy, .spaces-album figure, .new-album h2, .album-strip figure, .gallery figure, .closing h2').forEach((element) => entranceObserver.observe(element));
-  motionPreference.addEventListener('change', () => {
-    if (motionPreference.matches) activeAnimations.forEach((animation) => animation.cancel());
-  });
+  }
+  function scheduleScrollMotion() {
+    if (!queuedFrame && !motionPreference.matches) queuedFrame = requestAnimationFrame(updateScrollMotion);
+  }
+  function configureScrollMotion() {
+    movements.forEach(({animation}) => animation.cancel());
+    movements = [];
+    if (readingAnimation) readingAnimation.cancel();
+    readingAnimation = null;
+    if (motionPreference.matches) return;
+    const progress = document.querySelector('.reading-progress');
+    if (progress) readingAnimation = pausedAnimation(progress, [{transform:'scaleX(0)'},{transform:'scaleX(1)'}]);
+    document.querySelectorAll('.intro h2, .story-copy, .film-copy, .more-spaces h2, .new-album h2, .closing h2').forEach((element) => {
+      movements.push({anchor:element.closest('section'), animation:pausedAnimation(element,[{transform:'translateY(24px)'},{transform:'translateY(-12px)'}])});
+    });
+    document.querySelectorAll('.story .photo-wrap img').forEach((element) => {
+      movements.push({anchor:element.closest('section'), animation:pausedAnimation(element,[{transform:'scale(1.035)'},{transform:'scale(1)'}])});
+    });
+    updateScrollMotion();
+  }
+  window.addEventListener('scroll', scheduleScrollMotion, {passive:true});
+  window.addEventListener('resize', scheduleScrollMotion, {passive:true});
+  window.addEventListener('load', scheduleScrollMotion, {once:true});
+  motionPreference.addEventListener('change', configureScrollMotion);
+  if ('ResizeObserver' in window) new ResizeObserver(scheduleScrollMotion).observe(document.body);
+  configureScrollMotion();
 }
