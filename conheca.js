@@ -38,53 +38,54 @@ if (photoDialog && typeof photoDialog.showModal === 'function') {
   photoDialog.addEventListener('click', (event) => { if (event.target === photoDialog) photoDialog.close(); });
   photoDialog.addEventListener('close', () => { if (opener) opener.focus({preventScroll:true}); });
 }
-// Paused animations follow scroll position in both directions, never a timer.
-const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
-if (typeof Element.prototype.animate === 'function') {
-  const clampProgress = (value) => Math.max(0, Math.min(1, value));
-  let movements = [];
-  let readingAnimation;
-  let queuedFrame = 0;
-  function pausedAnimation(element, frames) {
-    const animation = element.animate(frames, {duration:1000, fill:'both', easing:'linear'});
-    animation.pause();
-    animation.currentTime = 0;
-    return animation;
-  }
-  function updateScrollMotion() {
-    queuedFrame = 0;
-    if (motionPreference.matches) return;
-    const viewport = window.innerHeight;
-    const scrollRange = document.documentElement.scrollHeight - viewport;
-    if (readingAnimation) readingAnimation.currentTime = clampProgress(scrollRange > 0 ? window.scrollY / scrollRange : 0) * 1000;
-    movements.forEach(({anchor, animation}) => {
-      const rect = anchor.getBoundingClientRect();
-      animation.currentTime = clampProgress((viewport - rect.top) / (viewport + rect.height)) * 1000;
-    });
-  }
-  function scheduleScrollMotion() {
-    if (!queuedFrame && !motionPreference.matches) queuedFrame = requestAnimationFrame(updateScrollMotion);
-  }
-  function configureScrollMotion() {
-    movements.forEach(({animation}) => animation.cancel());
-    movements = [];
-    if (readingAnimation) readingAnimation.cancel();
-    readingAnimation = null;
-    if (motionPreference.matches) return;
-    const progress = document.querySelector('.reading-progress');
-    if (progress) readingAnimation = pausedAnimation(progress, [{transform:'scaleX(0)'},{transform:'scaleX(1)'}]);
-    document.querySelectorAll('.intro h2, .story-copy, .film-copy, .more-spaces h2, .new-album h2, .closing h2').forEach((element) => {
-      movements.push({anchor:element.closest('section'), animation:pausedAnimation(element,[{transform:'translateY(24px)'},{transform:'translateY(-12px)'}])});
-    });
-    document.querySelectorAll('.story .photo-wrap img').forEach((element) => {
-      movements.push({anchor:element.closest('section'), animation:pausedAnimation(element,[{transform:'scale(1.035)'},{transform:'scale(1)'}])});
-    });
-    updateScrollMotion();
-  }
-  window.addEventListener('scroll', scheduleScrollMotion, {passive:true});
-  window.addEventListener('resize', scheduleScrollMotion, {passive:true});
-  window.addEventListener('load', scheduleScrollMotion, {once:true});
-  motionPreference.addEventListener('change', configureScrollMotion);
-  if ('ResizeObserver' in window) new ResizeObserver(scheduleScrollMotion).observe(document.body);
-  configureScrollMotion();
+// All movement follows native scrolling; there is no wheel or touch interception.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const narrowScreen = matchMedia('(max-width: 760px)');
+const clamp = (value) => Math.max(0, Math.min(1, value));
+const heroStage = document.querySelector('.hero-stage');
+const steps = [...document.querySelectorAll('.tour-step')];
+const navigation = [...document.querySelectorAll('.chapter-nav a')];
+let motionTracks = [];
+let pendingFrame = 0;
+function makeTrack(element, frames, position) {
+  if (!element || typeof element.animate !== 'function') return;
+  const animation = element.animate(frames, {duration:1000,fill:'both',easing:'linear'});
+  animation.pause();
+  motionTracks.push({animation,position});
 }
+function drawJourney() {
+  pendingFrame = 0;
+  const height = window.innerHeight;
+  if (!reducedMotion.matches) motionTracks.forEach(({animation,position}) => { animation.currentTime = clamp(position(height)) * 1000; });
+  let current = navigation[0];
+  navigation.forEach((link) => {
+    const target = document.querySelector(link.getAttribute('href'));
+    if (target && target.getBoundingClientRect().top <= height * .45) current = link;
+  });
+  navigation.forEach((link) => {
+    if (link === current) link.setAttribute('aria-current','location');
+    else link.removeAttribute('aria-current');
+  });
+}
+function queueJourney() { if (!pendingFrame) pendingFrame = requestAnimationFrame(drawJourney); }
+function configureJourney() {
+  motionTracks.forEach(({animation}) => animation.cancel());
+  motionTracks = [];
+  if (!reducedMotion.matches) {
+    const hero = document.querySelector('.hero');
+    makeTrack(hero,[{clipPath:narrowScreen.matches?'inset(0 3% round 16px)':'inset(0 4% round 24px)'},{clipPath:'inset(0 0% round 0px)'}],() => -heroStage.getBoundingClientRect().top / (heroStage.offsetHeight * .5));
+    makeTrack(document.querySelector('.hero-content'),[{opacity:1,transform:'translateY(0)'},{opacity:.25,transform:'translateY(35px)'}],() => (-heroStage.getBoundingClientRect().top - heroStage.offsetHeight*.25) / (heroStage.offsetHeight*.65));
+    makeTrack(document.querySelector('.reading-progress'),[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],height => window.scrollY / Math.max(1,document.documentElement.scrollHeight-height));
+    if (!narrowScreen.matches) {
+      steps.slice(1).forEach((step,index) => makeTrack(document.querySelector('.frame-'+(index+1)),[{opacity:0},{opacity:1}],height => (height*.7-step.getBoundingClientRect().top)/(height*.35)));
+    }
+  }
+  drawJourney();
+}
+window.addEventListener('scroll',queueJourney,{passive:true});
+window.addEventListener('resize',queueJourney,{passive:true});
+window.addEventListener('load',queueJourney,{once:true});
+reducedMotion.addEventListener('change',configureJourney);
+narrowScreen.addEventListener('change',configureJourney);
+if ('ResizeObserver' in window) new ResizeObserver(queueJourney).observe(document.body);
+configureJourney();
