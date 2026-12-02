@@ -45,3 +45,14 @@ if(video)new IntersectionObserver(entries=>{if(!entries[0].isIntersecting)video.
 const footer=document.querySelector('footer');
 const floating=document.querySelector('.floating');
 if(footer&&floating)new IntersectionObserver(entries=>floating.classList.toggle('at-footer',entries[0].isIntersecting),{threshold:0.05}).observe(footer);
+// A restrained opening animation keeps the inquiry buttons fully readable.
+if (document.body.classList.contains('page-index') && typeof Element.prototype.animate === 'function') {
+ const homeHero=document.querySelector('.hero');
+ const homePhoto=homeHero?.querySelector('.hero-photo');
+ const homeMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ let photoMotion=null,homeFrame=0;
+ function updateHomeOpening(){homeFrame=0;if(!photoMotion)return;const top=homeHero.getBoundingClientRect().top;const headerHeight=document.querySelector('header').offsetHeight;const progress=Math.max(0,Math.min(1,(headerHeight-top)/homeHero.offsetHeight));photoMotion.currentTime=progress*1000}
+ function queueHomeOpening(){if(!homeFrame)homeFrame=requestAnimationFrame(updateHomeOpening)}
+ function setupHomeOpening(){if(photoMotion)photoMotion.cancel();photoMotion=null;if(homePhoto&&!homeMotion.matches){photoMotion=homePhoto.animate([{transform:'scale(1.045)'},{transform:'scale(1)'}],{duration:1000,fill:'both',easing:'linear'});photoMotion.pause();updateHomeOpening()}}
+ window.addEventListener('scroll',queueHomeOpening,{passive:true});window.addEventListener('resize',queueHomeOpening,{passive:true});homeMotion.addEventListener('change',setupHomeOpening);setupHomeOpening();
+}
